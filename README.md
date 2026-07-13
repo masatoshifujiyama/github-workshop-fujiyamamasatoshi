@@ -21,6 +21,8 @@ go run ./cmd/server
 
 このリポジトリには [`.github/workflows/deploy-github-pages.yml`](.github/workflows/deploy-github-pages.yml) があり、`main` ブランチへの push 時に `pomodoro/web` を GitHub Pages へ公開します。
 
+公開URL: https://masatoshifujiyama.github.io/github-workshop-fujiyamamasatoshi/
+
 1. リポジトリの Settings > Pages で Build and deployment を GitHub Actions に設定する
 2. 変更を `main` へ反映する
 3. Actions の Deploy GitHub Pages ワークフロー完了後、Pages URL に公開される
