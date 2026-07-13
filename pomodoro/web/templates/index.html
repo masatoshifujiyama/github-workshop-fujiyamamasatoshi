@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ポモドーロタイマー</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=M+PLUS+1:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body>
+  <main class="page">
+    <section class="app-shell" aria-label="ポモドーロタイマー">
+      <header class="app-header">
+        <h1>ポモドーロタイマー</h1>
+        <div class="window-actions" aria-hidden="true">
+          <span>−</span>
+          <span>□</span>
+          <span>×</span>
+        </div>
+      </header>
+
+      <p class="session-label" id="session-label" aria-live="polite">作業中</p>
+
+      <section class="timer-wrap" aria-label="残り時間">
+        <div class="timer-ring" id="timer-ring" role="img" aria-label="進捗">
+          <div class="timer-core">
+            <strong id="time-remaining">25:00</strong>
+          </div>
+        </div>
+      </section>
+
+      <section class="controls" aria-label="操作ボタン">
+        <button type="button" class="btn btn-primary" id="primary-action">開始</button>
+        <button type="button" class="btn btn-outline" id="reset-action">リセット</button>
+        <button type="button" class="btn btn-ghost" id="skip-action">スキップ</button>
+      </section>
+
+      <p class="error-message" id="error-message" role="alert" aria-live="assertive" hidden></p>
+
+      <section class="progress-card" aria-label="今日の進捗">
+        <h2>今日の進捗</h2>
+        <div class="stats-grid">
+          <div>
+            <p class="value" id="completed-count">0</p>
+            <p class="label">完了</p>
+          </div>
+          <div>
+            <p class="value" id="focused-time">0分</p>
+            <p class="label">集中時間</p>
+          </div>
+        </div>
+      </section>
+    </section>
+  </main>
+  <script src="/static/js/app.js" defer></script>
+</body>
+</html>
