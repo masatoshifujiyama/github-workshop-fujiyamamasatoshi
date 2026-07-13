@@ -8,8 +8,232 @@ const primaryAction = document.getElementById("primary-action");
 const resetAction = document.getElementById("reset-action");
 const skipAction = document.getElementById("skip-action");
 
+const APP_STORAGE_KEY = "pomodoro-app-state-v1";
+const DEFAULT_CONFIG = {
+  workDurationSec: 25 * 60,
+  shortBreakDurationSec: 5 * 60,
+  longBreakDurationSec: 15 * 60,
+  longBreakInterval: 4,
+};
+
 let currentState = null;
 let pollTimer = null;
+let appState = createInitialAppState();
+
+function createInitialAppState() {
+  return {
+    currentState: {
+      status: "idle",
+      sessionType: "work",
+      durationSec: DEFAULT_CONFIG.workDurationSec,
+      remainingSec: DEFAULT_CONFIG.workDurationSec,
+      baseRemainingSec: DEFAULT_CONFIG.workDurationSec,
+      startedAt: null,
+      cycleIndex: 0,
+    },
+    todayStats: {
+      completedPomodoros: 0,
+      focusedSec: 0,
+      dateKey: todayKey(),
+    },
+  };
+}
+
+function todayKey() {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function saveState() {
+  try {
+    window.localStorage.setItem(APP_STORAGE_KEY, JSON.stringify(appState));
+  } catch (_err) {
+    // localStorage が使えない場合でもタイマー動作を継続する
+  }
+}
+
+function normalizeStateShape(raw) {
+  if (!raw || typeof raw !== "object") {
+    return createInitialAppState();
+  }
+
+  const fallback = createInitialAppState();
+  const state = raw.currentState || {};
+  const stats = raw.todayStats || {};
+  const duration = Number(state.durationSec) || fallback.currentState.durationSec;
+  const remaining = Number(state.remainingSec);
+  const normalizedRemaining = Number.isFinite(remaining) ? Math.max(0, remaining) : duration;
+
+  return {
+    currentState: {
+      status: ["idle", "running", "paused", "finished"].includes(state.status) ? state.status : "idle",
+      sessionType: ["work", "short_break", "long_break"].includes(state.sessionType)
+        ? state.sessionType
+        : "work",
+      durationSec: duration,
+      remainingSec: normalizedRemaining,
+      baseRemainingSec: Number(state.baseRemainingSec) || normalizedRemaining,
+      startedAt: typeof state.startedAt === "string" ? state.startedAt : null,
+      cycleIndex: Number(state.cycleIndex) || 0,
+    },
+    todayStats: {
+      completedPomodoros: Number(stats.completedPomodoros) || 0,
+      focusedSec: Number(stats.focusedSec) || 0,
+      dateKey: typeof stats.dateKey === "string" ? stats.dateKey : todayKey(),
+    },
+  };
+}
+
+function loadState() {
+  try {
+    const raw = window.localStorage.getItem(APP_STORAGE_KEY);
+    if (!raw) {
+      appState = createInitialAppState();
+      saveState();
+      return;
+    }
+    appState = normalizeStateShape(JSON.parse(raw));
+  } catch (_err) {
+    appState = createInitialAppState();
+  }
+
+  resetStatsIfDateChanged();
+  refreshRunningState();
+  saveState();
+}
+
+function durationBySession(sessionType) {
+  if (sessionType === "short_break") {
+    return DEFAULT_CONFIG.shortBreakDurationSec;
+  }
+  if (sessionType === "long_break") {
+    return DEFAULT_CONFIG.longBreakDurationSec;
+  }
+  return DEFAULT_CONFIG.workDurationSec;
+}
+
+function newStateForSession(sessionType) {
+  const duration = durationBySession(sessionType);
+  return {
+    status: "idle",
+    sessionType,
+    durationSec: duration,
+    remainingSec: duration,
+    baseRemainingSec: duration,
+    startedAt: null,
+    cycleIndex: appState.currentState.cycleIndex || 0,
+  };
+}
+
+function resetStatsIfDateChanged() {
+  const key = todayKey();
+  if (appState.todayStats.dateKey === key) {
+    return;
+  }
+  appState.todayStats = {
+    completedPomodoros: 0,
+    focusedSec: 0,
+    dateKey: key,
+  };
+}
+
+function advanceSession(completed) {
+  const state = appState.currentState;
+  let nextCycleIndex = Number(state.cycleIndex) || 0;
+
+  if (state.sessionType === "work") {
+    if (completed) {
+      appState.todayStats.completedPomodoros += 1;
+      appState.todayStats.focusedSec += state.durationSec;
+      nextCycleIndex += 1;
+    }
+
+    const useLongBreak = completed && nextCycleIndex > 0 && nextCycleIndex % DEFAULT_CONFIG.longBreakInterval === 0;
+    const nextType = useLongBreak ? "long_break" : "short_break";
+    appState.currentState = newStateForSession(nextType);
+    appState.currentState.cycleIndex = nextCycleIndex;
+    return;
+  }
+
+  appState.currentState = newStateForSession("work");
+  appState.currentState.cycleIndex = nextCycleIndex;
+}
+
+function refreshRunningState() {
+  const state = appState.currentState;
+  if (state.status !== "running" || !state.startedAt) {
+    return;
+  }
+
+  const startedAtMs = Date.parse(state.startedAt);
+  if (Number.isNaN(startedAtMs)) {
+    state.status = "paused";
+    state.startedAt = null;
+    return;
+  }
+
+  const elapsed = Math.max(0, Math.floor((Date.now() - startedAtMs) / 1000));
+  const nextRemaining = state.baseRemainingSec - elapsed;
+  if (nextRemaining <= 0) {
+    advanceSession(true);
+    return;
+  }
+
+  state.remainingSec = nextRemaining;
+}
+
+function getSnapshot() {
+  resetStatsIfDateChanged();
+  refreshRunningState();
+  saveState();
+  return {
+    currentState: appState.currentState,
+    todayStats: {
+      completedPomodoros: appState.todayStats.completedPomodoros,
+      focusedSec: appState.todayStats.focusedSec,
+    },
+  };
+}
+
+function startTimer() {
+  const state = appState.currentState;
+  if (state.status === "running") {
+    throw new Error("タイマーはすでに開始しています");
+  }
+  state.status = "running";
+  state.baseRemainingSec = state.remainingSec;
+  state.startedAt = new Date().toISOString();
+}
+
+function pauseTimer() {
+  const state = appState.currentState;
+  if (state.status !== "running") {
+    throw new Error("一時停止できる状態ではありません");
+  }
+  refreshRunningState();
+  state.status = "paused";
+  state.baseRemainingSec = state.remainingSec;
+  state.startedAt = null;
+}
+
+function resetTimer() {
+  appState.currentState = {
+    status: "idle",
+    sessionType: "work",
+    durationSec: DEFAULT_CONFIG.workDurationSec,
+    remainingSec: DEFAULT_CONFIG.workDurationSec,
+    baseRemainingSec: DEFAULT_CONFIG.workDurationSec,
+    startedAt: null,
+    cycleIndex: 0,
+  };
+}
+
+function skipTimer() {
+  advanceSession(false);
+}
 
 function formatTime(totalSec) {
   const sec = Math.max(0, Number(totalSec) || 0);
@@ -94,16 +318,33 @@ function setError(message) {
 }
 
 async function fetchJSON(path, options = {}) {
-  const resp = await fetch(path, {
-    headers: { "Content-Type": "application/json" },
-    ...options,
-  });
+  const method = (options.method || "GET").toUpperCase();
 
-  const body = await resp.json().catch(() => ({}));
-  if (!resp.ok) {
-    throw new Error(body.error || "通信エラーが発生しました");
+  if (path === "/api/state" && method === "GET") {
+    return getSnapshot();
   }
-  return body;
+
+  if (path === "/api/start" && method === "POST") {
+    startTimer();
+    return getSnapshot();
+  }
+
+  if (path === "/api/pause" && method === "POST") {
+    pauseTimer();
+    return getSnapshot();
+  }
+
+  if (path === "/api/reset" && method === "POST") {
+    resetTimer();
+    return getSnapshot();
+  }
+
+  if (path === "/api/skip" && method === "POST") {
+    skipTimer();
+    return getSnapshot();
+  }
+
+  throw new Error("未対応の操作です");
 }
 
 async function refreshState() {
@@ -142,6 +383,7 @@ function wireEvents() {
 }
 
 async function bootstrap() {
+  loadState();
   wireEvents();
   try {
     await refreshState();

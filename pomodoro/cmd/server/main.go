@@ -41,7 +41,9 @@ func main() {
 
 func loadIndexTemplate() (*template.Template, error) {
 	paths := []string{
+		"web/index.html",
 		"web/templates/index.html",
+		filepath.Join("pomodoro", "web", "index.html"),
 		filepath.Join("pomodoro", "web", "templates", "index.html"),
 	}
 
